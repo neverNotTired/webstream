@@ -1,0 +1,108 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>HDMI Capture Viewer</title>
+  <style>
+    html, body { height: 100%; margin: 0; background:#111; color:#ddd; font-family: system-ui, sans-serif; }
+    .wrap { display:flex; gap:12px; padding:12px; align-items:center; flex-wrap:wrap; }
+    video { width: 100vw; height: calc(100vh - 64px); object-fit: contain; background:#000; }
+    label { font-size: 14px; }
+    select, button { font-size:14px; padding:6px 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <label>Video device: <select id="videoSel"></select></label>
+    <label>Audio device: <select id="audioSel"></select></label>
+    <label>Audio output: <select id="sinkSel"></select></label>
+    <button id="startBtn">Start</button>
+    <button id="stopBtn" disabled>Stop</button>
+    <button id="fsBtn">Fullscreen</button>
+  </div>
+  <video id="view" playsinline autoplay></video>
+
+  <script>
+  const videoEl   = document.getElementById('view');
+  const videoSel  = document.getElementById('videoSel');
+  const audioSel  = document.getElementById('audioSel');
+  const sinkSel   = document.getElementById('sinkSel');
+  const startBtn  = document.getElementById('startBtn');
+  const stopBtn   = document.getElementById('stopBtn');
+  const fsBtn     = document.getElementById('fsBtn');
+  let currentStream;
+
+  // Populate device lists (needs a permission prompt in most browsers)
+  async function listDevices() {
+    // Kick a harmless permission request so labels populate
+    try { await navigator.mediaDevices.getUserMedia({video:true, audio:true}); } catch {}
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cams = devices.filter(d => d.kind === 'videoinput');
+    const mics = devices.filter(d => d.kind === 'audioinput');
+    const outs = devices.filter(d => d.kind === 'audiooutput');
+
+    function fill(sel, items) {
+      sel.innerHTML = items.map(d => `<option value="${d.deviceId}">${d.label || d.kind}</option>`).join('');
+    }
+    fill(videoSel, cams);
+    fill(audioSel, mics);
+    fill(sinkSel, outs);
+
+    // Try default selections (often your capture card has “HDMI Video”/“HDMI Audio” names)
+    const capCam = cams.find(d => /hdmi|capture|uvc/i.test(d.label));
+    const capMic = mics.find(d => /hdmi|capture|uvc/i.test(d.label));
+    if (capCam) videoSel.value = capCam.deviceId;
+    if (capMic) audioSel.value = capMic.deviceId;
+  }
+
+  async function start() {
+    stop(); // clean up if already running
+    const constraints = {
+      video: {
+        deviceId: videoSel.value ? {exact: videoSel.value} : undefined,
+        width:  {ideal: 1920}, height: {ideal: 1080},
+        frameRate: {ideal: 60, max: 60}
+      },
+      audio: {
+        deviceId: audioSel.value ? {exact: audioSel.value} : undefined,
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false
+      }
+    };
+    currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+
+    // If the card exposes audio separately, merge the tracks into one stream for the video element
+    const vTrack = currentStream.getVideoTracks()[0];
+    const aTrack = currentStream.getAudioTracks()[0];
+    const merged = new MediaStream([vTrack, ...(aTrack ? [aTrack] : [])]);
+
+    videoEl.srcObject = merged;
+
+    // Route audio to chosen output device if supported (Chrome/Edge)
+    if (videoEl.setSinkId && sinkSel.value) {
+      try { await videoEl.setSinkId(sinkSel.value); } catch (e) { console.warn('setSinkId failed:', e); }
+    }
+
+    startBtn.disabled = true;
+    stopBtn.disabled = false;
+  }
+
+  function stop() {
+    if (currentStream) {
+      currentStream.getTracks().forEach(t => t.stop());
+      currentStream = null;
+    }
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+    videoEl.srcObject = null;
+  }
+
+  fsBtn.addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else videoEl.requestFullscreen().catch(()=>{});
+  });
+  startBtn.addEventListener('click', () => start().catch(err => alert(err.message)));
+  stopBtn.addEventListener('click', stop);
+  listDevices();
+  </script>
+</body>
+</html>

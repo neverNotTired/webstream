@@ -1,0 +1,13 @@
+{
+	"name": "webstream",
+	"version": "1.0.0",
+	"description": "",
+	"main": "index.js",
+	"scripts": {
+		"build": "webpack --mode production",
+		"start": "webpack --watch"
+	},
+	"keywords": [],
+	"author": "",
+	"license": "ISC"
+}
